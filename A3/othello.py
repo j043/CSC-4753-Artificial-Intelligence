@@ -7,6 +7,8 @@
 # Description: A Python Othello game powered by the minimax algorithm and alpha-beta pruning, 
 #              with demonstration of how the game's search works.
 
+import os # I wanted to clear the screen between plays haha
+
 # constants for the player colors and empty positions 
 EMPTY = "."
 BLACK = "B"
@@ -23,6 +25,9 @@ DIRECTIONS = [
     ( 1, 0),    # down 
     ( 1, 1)     # down, right 
 ]
+
+def clearScreen():
+    os.system("cls" if os.name == "nt" else "clear")
 
 def createBoard():
     board = []
@@ -105,11 +110,94 @@ def makeMove(board, row, column, color):
         board[flipRow][flipColumn] = color 
 
     return True
-    
 
+# find all the legal moves on the current board 
+def legalMoves(board, color):
+    moves = []
 
+    for row in range(8):
+        for column in range(8):
+            if flippedDiscs(board, row, column, color):
+                moves.append((row, column))
 
+    return moves
 
-board = createBoard()
-print(makeMove(board, 2, 3, BLACK))
-displayBoard(board)
+def getScore(board):
+    blackScore = 0
+    whiteScore = 0
+
+    for row in board:
+        blackScore += row.count(BLACK)
+        whiteScore += row.count(WHITE)
+
+    return blackScore, whiteScore
+
+# figure out where a user wants to move based on stdin
+def parseMove(userIn):
+    userIn = userIn.strip().upper()
+
+    # invalid user inputs
+    if len(userIn) != 2: return None
+    if userIn[0] not in "ABCDEFGH" or userIn[1] not in "12345678": return None
+
+    column = "ABCDEFGH".index(userIn[0])
+    row = "12345678".index(userIn[1])
+
+    return row, column
+
+# TWO PERSON GAME LOOP #
+def playOthello():
+    board = createBoard()
+    color = BLACK # black moves first
+
+    while True:
+        clearScreen()
+        displayBoard(board)
+        blackScore, whiteScore = getScore(board)
+        print(f"Black's Score: {blackScore}     White's Score: {whiteScore}")
+        moves = legalMoves(board, color)
+
+        if color == BLACK: opponent = WHITE
+        else: opponent = BLACK
+
+        # if there are no legal moves for the current player
+        if not moves: 
+            # if there are no legal moves for ANYONE
+            if not legalMoves(board, opponent):
+                break # break out of the game loop
+
+            print(f"{color} has no legal moves and must pass. Switching colors and moving on to the next turn...")
+            color = opponent 
+            continue 
+
+        # request the user for their move choice  
+        userIn = input(f"{color}'s turn. Please enter your desired move like COLUMNROW, such as D3 or F1. You may also press Q to quit. Type here: ")
+        if userIn.strip().upper() == "Q": 
+            print("Bye Bye!")
+            return
+
+        move = parseMove(userIn)
+
+        # bad user input
+        if move is None: 
+            print("Invalid format! Please type a column A through H, and a row 1 through 8.")
+            input("Please press ENTER to continue...")
+            continue
+
+        row, column = move
+
+        # illegal move 
+        if not makeMove(board, row, column, color):
+            print("That move is illegal. You must capture at least ONE opponent disc.")
+            input("Please press ENTER to continue...")
+            continue
+
+        color = opponent # switch players 
+
+    print("Game over!")
+    if blackScore > whiteScore: print("Black wins! Good job!")
+    elif whiteScore > blackScore: print("White wins! Good job!")
+    else: print("Both players tied!")
+
+# make the game start automatically when this file is executed
+if __name__ == "__main__": playOthello()
