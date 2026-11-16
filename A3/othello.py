@@ -26,6 +26,13 @@ DIRECTIONS = [
     ( 1, 1)     # down, right 
 ]
 
+CORNERS = [
+    (0, 0),     # upper left
+    (0, 7),     # upper right
+    (7, 0),     # bottom left
+    (7, 7)      # bottom right
+]
+
 def clearScreen():
     os.system("cls" if os.name == "nt" else "clear")
 
@@ -132,6 +139,10 @@ def getScore(board):
 
     return blackScore, whiteScore
 
+# helper to print moves in this format: B:D4
+def moveLabel(row, column, color):
+    return f"{color}:{'ABCDEFGH'[column]}{row+1}"
+
 # figure out where a user wants to move based on stdin
 def parseMove(userIn):
     userIn = userIn.strip().upper()
@@ -145,11 +156,142 @@ def parseMove(userIn):
 
     return row, column
 
-# TWO PERSON GAME LOOP #
+def copyBoard(board):
+    # create a copy of each row and store that in a new board (which is a list) 
+    return [row[:] for row in board]
+
+# evaluate how well the AI is doing in comparison to the human player 
+def evalBoard(board, aiColor):
+    if aiColor == BLACK: opponent = WHITE 
+    else: opponent = BLACK
+
+    blackScore, whiteScore = getScore(board)
+
+    # calculate how many more discs the AI has over the player 
+    if aiColor == BLACK: discDifference = blackScore - whiteScore
+    else: discDifference = whiteScore - blackScore
+
+    # calculate how many more options the AI has for legal moves 
+    mobilityDifference = (len(legalMoves(board, aiColor)) - len(legalMoves(board, opponent)))
+
+    # how many corners the AI has over the player 
+    cornerDifference = 0 
+
+    for row, column in CORNERS:
+        # if and elif must be explicit to exclude empty corners from counting towards anyone
+        if board[row][column] == aiColor: cornerDifference += 1
+        elif board[row][column] == opponent: cornerDifference -= 1
+
+    # corners are worth 25 points, extra available moves are worth 5, and extra discs are worth 1
+    # these are tunable weights to determine the value of certain choices! 
+    return discDifference + (5 * mobilityDifference) + (25 * cornerDifference)
+
+# choose the move that gives the best score (pruning on by default, debug mode off by default) 
+def chooseMove(board, depth, aiColor, pruning=True, debug=False):
+    # create a dictionary 
+    searchStates = {"states": 1}
+    if aiColor == BLACK: opponent = WHITE
+    else: opponent = BLACK
+
+    bestMove = None 
+    bestScore = float("-inf")
+
+    for row, column in legalMoves(board, aiColor):
+        trialBoard = copyBoard(board)
+        makeMove(trialBoard, row, column, aiColor)
+
+        score = minimax(trialBoard, depth - 1, opponent, aiColor, searchStates, float("-inf"), float("inf"), pruning, debug, [moveLabel(row, column, aiColor)])
+        if debug: print(f"Candidate {moveLabel(row, column, aiColor)} " f"| MINIMAX: {score}")
+        if score > bestScore:
+            bestScore = score
+            bestMove = (row, column)
+
+    print(f"States examined: {searchStates['states']}")
+    return bestMove
+
+# implementation of the minimax algorithm
+def minimax(board, depth, playerColor, aiColor, searchStates, alpha, beta, pruning, debug, path):
+    # look up the count stores under states dictionary and increase it by one 
+    searchStates["states"] += 1
+    if playerColor == BLACK: opponent = WHITE 
+    else: opponent = BLACK
+
+    moves = legalMoves(board, playerColor)
+
+    # if neither player can move, the game is finished 
+    if not moves and not legalMoves(board, opponent): 
+        blackScore, whiteScore = getScore(board)
+
+        if aiColor == BLACK: difference = blackScore - whiteScore
+        else: difference = whiteScore - blackScore
+
+        if difference > 0: score = 10000 # win value must outweigh the heuristic points 
+        elif difference < 0: score = -10000 # loss value must be lower than the heuristic points 
+        else: score = 0
+
+        if debug: print(f"{' -> '.join(path)} | GAME OVER: {score}")
+        return score
+
+    # if search depth has been reached, estimate this position's value
+    if depth == 0: 
+        score = evalBoard(board, aiColor)
+        if debug: print(f"{' -> '.join(path)} | HEURISTIC: {score}")
+        return score
+
+    # if the current player cannot move
+    if not moves: return minimax(board, depth, opponent, aiColor, searchStates, alpha, beta, pruning, debug, path + [f"{playerColor}:PASS"])
+
+    # MAXIMIZING LOOP #
+    if playerColor == aiColor:
+        bestScore = float("-inf")
+        # try a bunch of moves and get the best score 
+        for row, column in moves:
+            # for each legal move, copy the board and apply that move 
+            trialBoard = copyBoard(board)
+            makeMove(trialBoard, row, column, playerColor)
+            # recursively evaluate the opponents turn with one fewer move to search 
+            score = minimax(trialBoard, depth - 1, opponent, aiColor, searchStates, alpha, beta, pruning, debug, path + [moveLabel(row, column, playerColor)])
+            bestScore = max(bestScore, score)
+            if pruning: 
+                alpha = max(alpha, bestScore)
+                if alpha >= beta:
+                    if debug: print(f"{' -> '.join(path)} | CUTOFF: "f"alpha={alpha}, beta={beta}")
+                    break
+        return bestScore
+    
+    # MINIMIZING LOOP #
+    else:
+        bestScore = float("inf")
+        for row, column in moves:
+            trialBoard = copyBoard(board)
+            makeMove(trialBoard, row, column, playerColor)
+            score = minimax(trialBoard, depth - 1, opponent, aiColor, searchStates, alpha, beta, pruning, debug, path + [moveLabel(row, column, playerColor)])
+            bestScore = min(bestScore, score)
+            if pruning: 
+                beta = min(beta, bestScore)
+                if alpha >= beta:
+                    if debug: print(f"{' -> '.join(path)} | CUTOFF: " f"alpha={alpha}, beta={beta}")
+                    break
+        return bestScore
+
+# MAIN GAME LOOP #
 def playOthello():
     board = createBoard()
     color = BLACK # black moves first
 
+    # setup 
+    while True:
+        # choose between two human players, AI as Black, or AI as White
+        choice = input("Choose the AI color: B for black, W for white, or H for two human players: ").strip().upper()
+        if choice in ("B", "W", "H"):
+            break
+        print("Please enter B, W, or H.")
+    if choice == "H": aiColor = None
+    else: aiColor = choice 
+
+    depth = 3
+
+    # game loop
     while True:
         clearScreen()
         displayBoard(board)
@@ -168,6 +310,48 @@ def playOthello():
 
             print(f"{color} has no legal moves and must pass. Switching colors and moving on to the next turn...")
             color = opponent 
+            input("Press ENTER to continue...")
+            continue 
+
+        if color == aiColor:
+            # ask user for search depth
+            while True: 
+                userIn = input("Choose the AI's search depth (ENTER keeps the current depth): ").strip()
+                if userIn =="": break
+                if userIn.isdecimal() and int(userIn) >= 1: 
+                    depth = int(userIn)
+                    break
+                print("Please enter a whole number greater than or equal to 1.")
+
+            # ask user if they want to enable alpha beta pruning
+            while True:
+                userIn = input("Would you like to enable alpha-beta pruning? [Y/N]: ").strip().upper()
+                if userIn == "Y":  
+                    pruning = True
+                    break
+                elif userIn == "N": 
+                    pruning = False
+                    break
+                print("Please enter either Y or N.")
+
+            # ask user if they want to enable debug mode
+            while True:
+                userIn = input("Would you like to enable debug mode? [Y/N]: ").strip().upper()
+                if userIn == "Y":
+                    debug = True
+                    break
+                elif userIn == "N":
+                    debug = False
+                    break
+
+                print("Please enter either Y or N.")
+
+            row, column = chooseMove(board, depth, aiColor, pruning=pruning, debug=debug)
+            makeMove(board, row, column, color)
+            moveName = "ABCDEFGH"[column] + str(row + 1)
+            print(f"AI plays {moveName}!")
+            input(f"Press ENTER to continue...")
+            color = opponent
             continue 
 
         # request the user for their move choice  
