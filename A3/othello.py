@@ -7,8 +7,6 @@
 # Description: A Python Othello game powered by the minimax algorithm and alpha-beta pruning, 
 #              with demonstration of how the game's search works.
 
-import os # I wanted to clear the screen between plays haha
-
 # constants for the player colors and empty positions 
 EMPTY = "."
 BLACK = "B"
@@ -33,11 +31,14 @@ CORNERS = [
     (7, 7)      # bottom right
 ]
 
-def clearScreen():
-    os.system("cls" if os.name == "nt" else "clear")
+######################### SCREEN AND BOARD FUNCTIONS ###################################
+# I googled this, basically it clears the screen, sets your curser at 
+# the top left of the screen, and sends the output immediately instead of waiting 
+def clearScreen(): 
+    print("\033[2J\033[H", end="", flush=True)
 
 def createBoard():
-    board = []
+    board = [] # the board is a 2D list 
 
     # fill board with empty discs 
     for i in range(8):
@@ -63,8 +64,9 @@ def displayBoard(board):
         print(f"{row + 1} | {squares} |")
 
     # board footer 
-    print("  *-----------------*")
+    print("  *-----------------*\n")
 
+################################## GAME FUNCTIONS #################################################
 def isOnBoard(row, column):
     return 0 <= row < 8 and 0 <= column < 8
 
@@ -97,7 +99,7 @@ def flippedDiscs(board, row, column, color):
             possibleFlips.append((currentRow, currentColumn))
             currentRow += rowChange
             currentColumn += columnChange
-            # the loop is broken when we encounter our own disc, we run out of room on the board, or we hit the end of the board
+            # the loop is broken when we encounter our own disc, we run out of room on the board, or we hit an empty square
         
         # if the loop was broken because we hit our own disc, add those positions to the list of flipped discs
         if (isOnBoard(currentRow, currentColumn) and board[currentRow][currentColumn] == color):
@@ -160,7 +162,8 @@ def copyBoard(board):
     # create a copy of each row and store that in a new board (which is a list) 
     return [row[:] for row in board]
 
-# evaluate how well the AI is doing in comparison to the human player 
+########################################## AI AND HEURISTIC FUNCTIONS ##########################################
+# evaluate how well the AI is doing in comparison to the human player. THIS IS WHERE MY HEURISTIC LIVES! 
 def evalBoard(board, aiColor):
     if aiColor == BLACK: opponent = WHITE 
     else: opponent = BLACK
@@ -183,12 +186,13 @@ def evalBoard(board, aiColor):
         elif board[row][column] == opponent: cornerDifference -= 1
 
     # corners are worth 25 points, extra available moves are worth 5, and extra discs are worth 1
-    # these are tunable weights to determine the value of certain choices! 
+    # these are tunable weights to determine the value of certain choices!
+    # the weights were chosen somewhat arbitrarily. my lucky number is 5 
     return discDifference + (5 * mobilityDifference) + (25 * cornerDifference)
 
 # choose the move that gives the best score (pruning on by default, debug mode off by default) 
 def chooseMove(board, depth, aiColor, pruning=True, debug=False):
-    # create a dictionary 
+    # create a dictionary so all recursive minimax calls can update one shared counter 
     searchStates = {"states": 1}
     if aiColor == BLACK: opponent = WHITE
     else: opponent = BLACK
@@ -213,6 +217,7 @@ def chooseMove(board, depth, aiColor, pruning=True, debug=False):
 def minimax(board, depth, playerColor, aiColor, searchStates, alpha, beta, pruning, debug, path):
     # look up the count stores under states dictionary and increase it by one 
     searchStates["states"] += 1
+    
     if playerColor == BLACK: opponent = WHITE 
     else: opponent = BLACK
 
@@ -225,8 +230,9 @@ def minimax(board, depth, playerColor, aiColor, searchStates, alpha, beta, pruni
         if aiColor == BLACK: difference = blackScore - whiteScore
         else: difference = whiteScore - blackScore
 
-        if difference > 0: score = 10000 # win value must outweigh the heuristic points 
-        elif difference < 0: score = -10000 # loss value must be lower than the heuristic points 
+        # note: these values were also chosen somewhat arbitrarily, they just needed to be very large or very small
+        if difference > 0: score = 10000 # win value must outweigh any heuristic total 
+        elif difference < 0: score = -10000 # loss value must be lower than any heuristic total 
         else: score = 0
 
         if debug: print(f"{' -> '.join(path)} | GAME OVER: {score}")
@@ -238,11 +244,11 @@ def minimax(board, depth, playerColor, aiColor, searchStates, alpha, beta, pruni
         if debug: print(f"{' -> '.join(path)} | HEURISTIC: {score}")
         return score
 
-    # if the current player cannot move
-    if not moves: return minimax(board, depth, opponent, aiColor, searchStates, alpha, beta, pruning, debug, path + [f"{playerColor}:PASS"])
+    # if the current player cannot move, pass without placing a disc. This leaves search depth the same!
+    if not moves: return minimax(board, depth, opponent, aiColor, searchStates, alpha, beta, pruning, debug, path + [f"{playerColor}:PASS"]) # keep track of the move history with the pass
 
     # MAXIMIZING LOOP #
-    if playerColor == aiColor:
+    if playerColor == aiColor: # if it's the AI's turn in the current search position
         bestScore = float("-inf")
         # try a bunch of moves and get the best score 
         for row, column in moves:
@@ -250,7 +256,7 @@ def minimax(board, depth, playerColor, aiColor, searchStates, alpha, beta, pruni
             trialBoard = copyBoard(board)
             makeMove(trialBoard, row, column, playerColor)
             # recursively evaluate the opponents turn with one fewer move to search 
-            score = minimax(trialBoard, depth - 1, opponent, aiColor, searchStates, alpha, beta, pruning, debug, path + [moveLabel(row, column, playerColor)])
+            score = minimax(trialBoard, depth - 1, opponent, aiColor, searchStates, alpha, beta, pruning, debug, path + [moveLabel(row, column, playerColor)]) # keep track of the move history with the AI's move
             bestScore = max(bestScore, score)
             if pruning: 
                 alpha = max(alpha, bestScore)
@@ -265,7 +271,7 @@ def minimax(board, depth, playerColor, aiColor, searchStates, alpha, beta, pruni
         for row, column in moves:
             trialBoard = copyBoard(board)
             makeMove(trialBoard, row, column, playerColor)
-            score = minimax(trialBoard, depth - 1, opponent, aiColor, searchStates, alpha, beta, pruning, debug, path + [moveLabel(row, column, playerColor)])
+            score = minimax(trialBoard, depth - 1, opponent, aiColor, searchStates, alpha, beta, pruning, debug, path + [moveLabel(row, column, playerColor)]) # keep track of the move history with the player's move 
             bestScore = min(bestScore, score)
             if pruning: 
                 beta = min(beta, bestScore)
@@ -274,12 +280,12 @@ def minimax(board, depth, playerColor, aiColor, searchStates, alpha, beta, pruni
                     break
         return bestScore
 
-# MAIN GAME LOOP #
+########################################### MAIN GAME LOOP #####################################################################
 def playOthello():
     board = createBoard()
     color = BLACK # black moves first
 
-    # setup 
+    # setup loop to select AI color
     while True:
         # choose between two human players, AI as Black, or AI as White
         choice = input("Choose the AI color: B for black, W for white, or H for two human players: ").strip().upper()
@@ -296,7 +302,7 @@ def playOthello():
         clearScreen()
         displayBoard(board)
         blackScore, whiteScore = getScore(board)
-        print(f"Black's Score: {blackScore}     White's Score: {whiteScore}")
+        print(f"Black's Score: {blackScore}     White's Score: {whiteScore}\n")
         moves = legalMoves(board, color)
 
         if color == BLACK: opponent = WHITE
@@ -350,7 +356,7 @@ def playOthello():
             makeMove(board, row, column, color)
             moveName = "ABCDEFGH"[column] + str(row + 1)
             print(f"AI plays {moveName}!")
-            input(f"Press ENTER to continue...")
+            input(f"\nPress ENTER to continue...")
             color = opponent
             continue 
 
@@ -365,7 +371,7 @@ def playOthello():
         # bad user input
         if move is None: 
             print("Invalid format! Please type a column A through H, and a row 1 through 8.")
-            input("Please press ENTER to continue...")
+            input("\nPress ENTER to continue...")
             continue
 
         row, column = move
@@ -373,7 +379,7 @@ def playOthello():
         # illegal move 
         if not makeMove(board, row, column, color):
             print("That move is illegal. You must capture at least ONE opponent disc.")
-            input("Please press ENTER to continue...")
+            input("\nPress ENTER to continue...")
             continue
 
         color = opponent # switch players 
@@ -383,5 +389,5 @@ def playOthello():
     elif whiteScore > blackScore: print("White wins! Good job!")
     else: print("Both players tied!")
 
-# make the game start automatically when this file is executed
+# make the game start automatically when this file is executed, I also googled this 
 if __name__ == "__main__": playOthello()
